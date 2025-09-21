@@ -1,0 +1,22 @@
+
+{
+  "name": "swaplah-backend-sg",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "license": "MIT",
+  "scripts": {
+    "deploy": "serverless deploy",
+    "remove": "serverless remove"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.609.0",
+    "@aws-sdk/client-rekognition": "^3.609.0",
+    "@aws-sdk/client-s3": "^3.609.0",
+    "@aws-sdk/client-textract": "^3.609.0",
+    "@aws-sdk/s3-request-presigner": "^3.609.0"
+  },
+  "devDependencies": {
+    "serverless": "^3.40.0"
+  }
+}

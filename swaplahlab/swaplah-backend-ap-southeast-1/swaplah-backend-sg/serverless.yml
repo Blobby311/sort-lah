@@ -1,0 +1,122 @@
+service: swaplah-backend
+frameworkVersion: '3'
+
+provider:
+  name: aws
+  runtime: nodejs20.x
+  region: ap-southeast-1
+  stage: dev
+  environment:
+    UPLOADS_BUCKET: ${self:service}-${sls:stage}-uploads-${aws:accountId}
+    TABLE_ITEMS: ${self:service}-${sls:stage}-items
+    TABLE_VOUCHERS: ${self:service}-${sls:stage}-vouchers
+    # Optional: set after you train & Start a Rekognition Custom Labels logo model
+    BRAND_MODEL_ARN: ${env:BRAND_MODEL_ARN, ''}
+  httpApi:
+    cors:
+      allowedOrigins:
+        - http://localhost:5173
+        - http://localhost:5174
+        - http://localhost:5175
+        - http://localhost:5176
+        - http://localhost:3000
+      allowedMethods: [GET, POST, OPTIONS]
+      allowedHeaders: [Content-Type, Authorization]
+
+  iam:
+    role:
+      statements:
+        # S3 (browser uploads with our presigned URL)
+        - Effect: Allow
+          Action: [s3:PutObject, s3:GetObject]
+          Resource:
+            - arn:aws:s3:::${self:provider.environment.UPLOADS_BUCKET}/*
+        # Rekognition (generic + OCR + Custom Labels)
+        - Effect: Allow
+          Action:
+            - rekognition:DetectLabels
+            - rekognition:DetectText
+            - rekognition:DetectCustomLabels
+          Resource: "*"
+        # Textract (care/material tag OCR)
+        - Effect: Allow
+          Action: [textract:DetectDocumentText]
+          Resource: "*"
+        # DynamoDB
+        - Effect: Allow
+          Action: [dynamodb:PutItem, dynamodb:GetItem, dynamodb:UpdateItem]
+          Resource:
+            - arn:aws:dynamodb:${aws:region}:${aws:accountId}:table/${self:provider.environment.TABLE_ITEMS}
+            - arn:aws:dynamodb:${aws:region}:${aws:accountId}:table/${self:provider.environment.TABLE_VOUCHERS}
+
+functions:
+  session:
+    handler: functions/session.handler
+    events:
+      - httpApi: { path: /session, method: POST }
+
+  uploadUrl:
+    handler: functions/upload-url.handler
+    events:
+      - httpApi: { path: /upload-url, method: POST }
+
+  analyze:
+    handler: functions/analyze.handler
+    timeout: 25
+    events:
+      - httpApi: { path: /analyze, method: POST }
+
+  redeem:
+    handler: functions/voucher-redeem.handler
+    events:
+      - httpApi: { path: /voucher/redeem, method: POST }
+
+  brandInfer:
+    handler: functions/brand-infer.handler
+    events:
+      - httpApi: { path: /brand-infer, method: POST }
+
+resources:
+  Resources:
+    UploadsBucket:
+      Type: AWS::S3::Bucket
+      Properties:
+        BucketName: ${self:provider.environment.UPLOADS_BUCKET}
+        CorsConfiguration:
+          CorsRules:
+            - AllowedOrigins: 
+                - http://localhost:5173
+                - http://localhost:5174
+                - http://localhost:5175
+                - http://localhost:5176
+                - http://localhost:3000
+              AllowedMethods: [PUT, POST, GET, HEAD]
+              AllowedHeaders: ['*']
+              ExposedHeaders: [ETag]
+    ItemsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.TABLE_ITEMS}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }]
+        KeySchema: [{ AttributeName: pk, KeyType: HASH }]
+    VouchersTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.TABLE_VOUCHERS}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }]
+        KeySchema: [{ AttributeName: pk, KeyType: HASH }]
+
+outputs:
+  ApiBase:
+    Description: HTTP API Base URL
+    Value:
+      Fn::Join:
+        - ""
+        - - "https://"
+          - Ref: HttpApi
+          - ".execute-api.${aws:region}.amazonaws.com"
+  UploadsBucketName:
+    Description: Uploads bucket
+    Value: ${self:provider.environment.UPLOADS_BUCKET}
